@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Smile Maker</title>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --primary: #38bdf8;
+            --accent: #22c55e;
+            --text: #f8fafc;
+        }
+
+        body {
+            font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+            background: linear-gradient(135deg, #0f172a, #1e1b4b);
+            color: var(--text);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+            overflow-x: hidden;
+        }
+
+        .app-container {
+            background: var(--card);
+            border-radius: 24px;
+            padding: 24px;
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+
+        h1 {
+            margin: 0 0 8px 0;
+            font-size: 24px;
+            color: var(--primary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        p.subtitle {
+            font-size: 14px;
+            color: #94a3b8;
+            margin-bottom: 20px;
+        }
+
+        .viewfinder {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4/3;
+            background: #000;
+            border-radius: 16px;
+            overflow: hidden;
+            border: 2px solid #334155;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        video, canvas {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        #canvas {
+            display: none;
+        }
+
+        .controls {
+            margin-top: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        button {
+            padding: 14px;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+
+        .btn-primary {
+            background: var(--accent);
+            color: #052e16;
+        }
+
+        .btn-primary:active { transform: scale(0.98); }
+
+        .btn-primary:disabled {
+            background: #334155;
+            color: #94a3b8;
+            cursor: not-allowed;
+        }
+
+        .btn-secondary {
+            background: #334155;
+            color: white;
+        }
+
+        .status-box {
+            margin-top: 20px;
+            padding: 15px;
+            border-radius: 12px;
+            background: rgba(0,0,0,0.2);
+            min-height: 80px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-size: 14px;
+        }
+
+        .loader {
+            width: 24px;
+            height: 24px;
+            border: 3px solid rgba(255,255,255,0.3);
+            border-radius: 50%;
+            border-top-color: var(--primary);
+            animation: spin 1s linear infinite;
+            margin-bottom: 8px;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .score-badge {
+            font-size: 32px;
+            font-weight: 800;
+            color: var(--primary);
+        }
+
+        .reward-text {
+            color: #facc15;
+            font-weight: 700;
+            margin-top: 4px;
+            font-size: 18px;
+        }
+
+        .error-text {
+            color: #f87171;
+            font-weight: 600;
+        }
+
+        .camera-msg {
+            color: #94a3b8;
+            padding: 20px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <h1>😊 Smile Maker AI</h1>
+    <p class="subtitle">Turn that frown upside down for rewards!</p>
+
+    <div class="viewfinder">
+        <video id="video" autoplay playsinline muted></video>
+        <canvas id="canvas"></canvas>
+        <div id="videoPlaceholder" class="camera-msg">
+            Waiting for camera...
+        </div>
+    </div>
+
+    <div class="status-box" id="statusBox">
+        Allow camera access to start
+    </div>
+
+    <div class="controls">
+        <button id="captureBtn" class="btn-primary" disabled>
+            <span>📸 Capture & Analyze</span>
+        </button>
+        <button id="resetBtn" class="btn-secondary" style="display: none;">
+            <span>🔄 Try Again</span>
+        </button>
+    </div>
+</div>
+
+<script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const statusBox = document.getElementById('statusBox');
+    const captureBtn = document.getElementById('captureBtn');
+    const resetBtn = document.getElementById('resetBtn');
+    const placeholder = document.getElementById('videoPlaceholder');
+
+    const apiKey = ""; 
+    let isAnalyzing = false;
+    let localStream = null;
+
+    async function initCamera() {
+        try {
+            // Check if mediaDevices is supported
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                throw new Error("MediaDevices API not supported in this browser/context.");
+            }
+
+            const stream = await navigator.mediaDevices.getUserMedia({ 
+                video: { 
+                    facingMode: 'user',
+                    width: { ideal: 640 },
+                    height: { ideal: 480 }
+                }, 
+                audio: false 
+            });
+            
+            localStream = stream;
+            video.srcObject = stream;
+            
+            // Wait for video to be ready
+            video.onloadedmetadata = () => {
+                video.play();
+                placeholder.style.display = 'none';
+                captureBtn.disabled = false;
+                statusBox.innerHTML = "Look at the camera and smile!";
+            };
+
+        } catch (err) {
+            console.error("Camera Error:", err);
+            placeholder.innerHTML = "❌ Camera Error";
+            statusBox.innerHTML = `
+                <span class="error-text">Cannot access camera.</span><br>
+                <small style="color:#94a3b8; margin-top:5px; display:block;">
+                    ${err.name === 'NotAllowedError' ? 'Please grant camera permissions in your browser.' : 'Make sure no other app is using the camera.'}
+                </small>
+            `;
+        }
+    }
+
+    async function analyzeSmile(base64Image) {
+        const prompt = "Strictly Analyze the person's expression in the image. Determine if they are smiling. Rate the smile from 1 to 5 (1=no smile, 5=very wide/happy smile). Respond ONLY in JSON format: { \"score\": number, \"feedback\": \"brief comment about the smile\" }";
+        
+        const payload = {
+            contents: [{
+                parts: [
+                    { text: prompt },
+                    { inlineData: { mimeType: "image/png", data: base64Image } }
+                ]
+            }]
+        };
+
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+        for (let i = 0; i < 5; i++) {
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                if (!response.ok) throw new Error('API Error');
+                
+                const data = await response.json();
+                const textResponse = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                // Basic cleanup in case model wraps JSON in markdown
+                const cleanedJson = textResponse.replace(/```json|```/g, '').trim();
+                return JSON.parse(cleanedJson);
+            } catch (err) {
+                if (i === 4) throw err;
+                await new Promise(r => setTimeout(r, Math.pow(2, i) * 1000));
+            }
+        }
+    }
+
+    captureBtn.onclick = async () => {
+        if (isAnalyzing || !localStream) return;
+        
+        isAnalyzing = true;
+        captureBtn.disabled = true;
+        statusBox.innerHTML = `<div class="loader"></div><span>AI is judging your joy...</span>`;
+
+        // Capture frame to canvas
+        const ctx = canvas.getContext('2d');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        ctx.drawImage(video, 0, 0);
+        
+        const base64Image = canvas.toDataURL('image/png').split(',')[1];
+
+        // Hide video show capture
+        video.style.display = 'none';
+        canvas.style.display = 'block';
+
+        try {
+            const result = await analyzeSmile(base64Image);
+            
+            let rewardMsg = "No reward. Try a bigger smile!";
+            if (result.score >= 4) rewardMsg = `🎉 MEGA REWARD: ₹${result.score * 50}!`;
+            else if (result.score >= 2) rewardMsg = `✨ Small Reward: ₹${result.score * 10}`;
+
+            statusBox.innerHTML = `
+                <div class="score-badge">${result.score}/5</div>
+                <div class="reward-text">${rewardMsg}</div>
+                <div style="font-size: 13px; color: #94a3b8; margin-top: 8px;">"${result.feedback}"</div>
+            `;
+            
+            captureBtn.style.display = 'none';
+            resetBtn.style.display = 'flex';
+        } catch (err) {
+            console.error(err);
+            statusBox.innerHTML = `<span class="error-text">Analysis failed. The AI is shy.</span>`;
+            resetBtn.style.display = 'flex';
+        } finally {
+            isAnalyzing = false;
+        }
+    };
+
+    resetBtn.onclick = () => {
+        video.style.display = 'block';
+        canvas.style.display = 'none';
+        statusBox.innerHTML = "Look at the camera and smile!";
+        captureBtn.style.display = 'flex';
+        captureBtn.disabled = false;
+        resetBtn.style.display = 'none';
+    };
+
+    // Ensure camera starts on load
+    window.addEventListener('load', initCamera);
+</script>
+
+</body>
+</html>
+
